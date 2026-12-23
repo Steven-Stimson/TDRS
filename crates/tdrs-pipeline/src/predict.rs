@@ -2,6 +2,7 @@
 //! six-frame scores, decoy q-values, selection, Kozak/start refinement and
 //! final pep/cds/gff3/bed outputs.
 
+use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -159,28 +160,64 @@ fn final_output_path(prefix: &Path, extension: &str) -> PathBuf {
     PathBuf::from(format!("{}.{}", prefix.display(), extension))
 }
 
+fn score_cds_record(rec: &FastaRecord, hexamer: &HexamerModel, table: u16) -> String {
+    let cds = rec.sequence.to_ascii_uppercase();
+    let scores = hexamer.six_frame_scores(&cds, table);
+    format!(
+        "{}\t5\t{}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\n",
+        rec.accession,
+        cds.len(),
+        scores[0],
+        scores[1],
+        scores[2],
+        scores[3],
+        scores[4],
+        scores[5]
+    )
+}
+
 fn score_cds_records(records: &[&FastaRecord], hexamer: &HexamerModel, table: u16) -> String {
     let mut text = String::from(
         "#acc\tMarkov_order\tseq_length\tscore_1\tscore_2\tscore_3\tscore_4\tscore_5\tscore_6\n",
     );
     for rec in records {
-        let cds = rec.sequence.to_ascii_uppercase();
-        let scores = hexamer.six_frame_scores(&cds, table);
-        writeln!(
-            text,
-            "{}\t5\t{}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}",
-            rec.accession,
-            cds.len(),
-            scores[0],
-            scores[1],
-            scores[2],
-            scores[3],
-            scores[4],
-            scores[5]
-        )
-        .unwrap();
+        text.push_str(&score_cds_record(rec, hexamer, table));
     }
     text
+}
+
+fn score_cds_records_with_threads(
+    records: &[&FastaRecord],
+    hexamer: &HexamerModel,
+    table: u16,
+    threads: usize,
+) -> Result<String, String> {
+    if threads == 0 {
+        return Err("Error, threads must be greater than zero".to_string());
+    }
+    if threads == 1 {
+        return Ok(score_cds_records(records, hexamer, table));
+    }
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .map_err(|e| format!("Error, cannot create {threads}-thread scoring pool: {e}"))?;
+    // Indexed parallel collection preserves the original CDS order. Formatting
+    // and all file writes remain outside the worker pool.
+    let rows: Vec<String> = pool.install(|| {
+        records
+            .par_iter()
+            .map(|rec| score_cds_record(rec, hexamer, table))
+            .collect()
+    });
+    let mut text = String::from(
+        "#acc\tMarkov_order\tseq_length\tscore_1\tscore_2\tscore_3\tscore_4\tscore_5\tscore_6\n",
+    );
+    for row in rows {
+        text.push_str(&row);
+    }
+    Ok(text)
 }
 
 /// Read the exact two-decimal values used by both downstream Perl consumers.
@@ -436,6 +473,14 @@ fn md5_hex(input: &str) -> String {
 }
 
 pub fn run_predict(opts: &PredictOptions) -> Result<(), String> {
+    run_predict_with_threads(opts, 1)
+}
+
+pub fn run_predict_with_threads(opts: &PredictOptions, threads: usize) -> Result<(), String> {
+    if threads == 0 {
+        return Err("Error, threads must be greater than zero".to_string());
+    }
+
     // Predict:270-282 resolves the preset before code_signature validates
     // either genetic code. Preserve that error precedence for bad inputs.
     let preset = match opts.preset.as_deref() {
@@ -586,7 +631,8 @@ pub fn run_predict(opts: &PredictOptions) -> Result<(), String> {
 
     let scores_path = workdir.join("longest_orfs.cds.scores");
     run_checkpoint(&checkpoints_dir, "score_cdss.ok", || {
-        write_text(&scores_path, &score_cds_records(&cds_refs, &hexamer, table))
+        let scores = score_cds_records_with_threads(&cds_refs, &hexamer, table, threads)?;
+        write_text(&scores_path, &scores)
     })?;
     let scores_text = read_text(&scores_path)?;
     let cds_scores = parse_scores(&scores_text)?;
@@ -634,7 +680,7 @@ pub fn run_predict(opts: &PredictOptions) -> Result<(), String> {
                 preset_qvalues_text(&records, &cds_records, &cds_scores, preset, opts.max_qvalue)?;
             write_text(&qvalues_path, &qvalues_text)
         } else {
-            let qvalues_text = crate::decoy_stage::compute_decoy_qvalues(
+            let qvalues_text = crate::decoy_stage::compute_decoy_qvalues_with_threads(
                 &records,
                 &workdir,
                 &cds_scores,
@@ -642,6 +688,7 @@ pub fn run_predict(opts: &PredictOptions) -> Result<(), String> {
                 table,
                 opts.decoy_shuffles,
                 opts.decoy_seed,
+                threads,
             )?;
             write_text(&qvalues_path, &qvalues_text)
         }
@@ -1172,6 +1219,69 @@ mod tests {
         assert!(parse_scores(&malformed)
             .unwrap_err()
             .contains("instead of 9"));
+    }
+
+    #[test]
+    fn parallel_cds_scoring_matches_single_threaded_bytes_and_order() {
+        let record = |accession: &str, sequence: &str| FastaRecord {
+            accession: accession.to_string(),
+            header: format!("{accession} type:complete tx:1-{}(+)", sequence.len()),
+            sequence: sequence.to_string(),
+        };
+        let training = record(
+            "train",
+            "ATGACGATGCTAGCTAGCATGCGTACGTAGCTAGCTGATCGTAGCTAGCTAA",
+        );
+        let background = HashMap::from([(b'A', 0.25), (b'C', 0.25), (b'G', 0.25), (b'T', 0.25)]);
+        let (hexamer, _) = HexamerModel::train(&[&training], 1, &background);
+        let records = vec![
+            record(
+                "z.p1",
+                "atgacgatgctagctagcatgcgtacgtagctagctgatcgtagctagctaa",
+            ),
+            record("a.p1", "ATGAAACCCGGGTTTACGACGACGATGATGATGATGTAA"),
+            record("m.p1", "ATGACGTACGTACGTACGTACGTACGTACGTACGTAA"),
+        ];
+        let refs: Vec<&FastaRecord> = records.iter().collect();
+        let expected = score_cds_records(&refs, &hexamer, 1);
+
+        for threads in [2, 4, 8] {
+            let actual = score_cds_records_with_threads(&refs, &hexamer, 1, threads).unwrap();
+            assert_eq!(actual, expected, "score bytes differ at {threads} threads");
+        }
+        let ids: Vec<&str> = expected
+            .lines()
+            .skip(1)
+            .map(|line| line.split('\t').next().unwrap())
+            .collect();
+        assert_eq!(ids, ["z.p1", "a.p1", "m.p1"]);
+    }
+
+    #[test]
+    fn predict_rejects_zero_threads_before_reading_inputs() {
+        let opts = PredictOptions {
+            transcripts_file: "does-not-exist.fa".to_string(),
+            output_dir: "does-not-exist".to_string(),
+            top_orfs_train: 500,
+            max_prot_length_for_training: 5000,
+            genetic_code: "Universal".to_string(),
+            retain_long_orfs_mode: "dynamic".to_string(),
+            retain_long_orfs_length: 1000000,
+            max_qvalue: 0.05,
+            decoy_shuffles: 0,
+            decoy_seed: 42,
+            start_contrast_alpha: 0.01,
+            start_kozak_weight: 1.0,
+            no_refine_starts: false,
+            retain_multiple_orfs: false,
+            preset: None,
+            retain_pfam_hits: None,
+            retain_blastp_hits: None,
+        };
+        assert_eq!(
+            run_predict_with_threads(&opts, 0).unwrap_err(),
+            "Error, threads must be greater than zero"
+        );
     }
 
     #[test]

@@ -6,10 +6,30 @@
 
 use clap::{Arg, ArgAction, Command};
 use tdrs_pipeline::wrapper::{run_wrapper, WrapperOptions};
-use tdrs_pipeline::{run_longorfs, LongOrfsOptions};
+use tdrs_pipeline::{run_longorfs_with_threads, LongOrfsOptions};
 
 const LONGORFS_USAGE: &str = include_str!("longorfs_usage.txt");
 const PREDICT_USAGE: &str = include_str!("predict_usage.txt");
+
+fn parse_threads(value: &str) -> Result<usize, String> {
+    let threads = value
+        .parse::<usize>()
+        .map_err(|_| "thread count must be a positive integer".to_string())?;
+    if threads == 0 {
+        return Err("thread count must be at least 1".to_string());
+    }
+    Ok(threads)
+}
+
+fn threads_arg() -> Arg {
+    Arg::new("threads")
+        .short('@')
+        .long("threads")
+        .num_args(1)
+        .value_name("int")
+        .value_parser(parse_threads)
+        .default_value("1")
+}
 
 fn longorfs_command() -> Command {
     Command::new("TDRS.LongOrfs")
@@ -74,6 +94,7 @@ fn longorfs_command() -> Command {
                 .long("complete_orfs_only")
                 .action(ArgAction::SetTrue),
         )
+        .arg(threads_arg())
 }
 
 fn die_usage() -> ! {
@@ -211,13 +232,7 @@ fn predict_command() -> Command {
                 .long("no_refine_starts")
                 .action(ArgAction::SetTrue),
         )
-        .arg(
-            Arg::new("cpu")
-                .long("cpu")
-                .num_args(1)
-                .value_parser(clap::value_parser!(i64))
-                .default_value("1"),
-        )
+        .arg(threads_arg().alias("cpu"))
         .arg(Arg::new("reuse").long("reuse").action(ArgAction::SetTrue))
         .arg(Arg::new("search_pfam").long("search_pfam").num_args(1))
         .arg(Arg::new("debug").long("debug").action(ArgAction::SetTrue))
@@ -355,6 +370,7 @@ fn wrapper_command() -> Command {
                 .action(ArgAction::SetTrue),
         )
         .arg(Arg::new("preset").long("preset").num_args(1))
+        .arg(threads_arg())
         .arg(
             Arg::new("output_dir")
                 .short('O')
@@ -421,6 +437,7 @@ fn run_wrapper_applet(args: Vec<String>) -> i32 {
         blast_tool: matches.get_one::<String>("blast_tool").cloned().unwrap(),
         blast_evalue: matches.get_one::<f64>("blast_evalue").copied().unwrap(),
         blast_threads: matches.get_one::<i64>("blast_threads").copied().unwrap(),
+        threads: matches.get_one::<usize>("threads").copied().unwrap(),
         top_orfs_train: matches.get_one::<usize>("T").copied().unwrap(),
         retain_long_orfs_mode: matches
             .get_one::<String>("retain_long_orfs_mode")
@@ -574,7 +591,8 @@ fn run_predict_applet(args: Vec<String>) -> i32 {
         retain_pfam_hits: matches.get_one::<String>("retain_pfam_hits").cloned(),
         retain_blastp_hits: matches.get_one::<String>("retain_blastp_hits").cloned(),
     };
-    match tdrs_pipeline::predict::run_predict(&opts) {
+    let threads = matches.get_one::<usize>("threads").copied().unwrap();
+    match tdrs_pipeline::predict::run_predict_with_threads(&opts, threads) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("{e}");
@@ -635,7 +653,8 @@ fn run_longorfs_applet(args: Vec<String>) -> i32 {
         complete_orfs_only: matches.get_flag("complete_orfs_only"),
         verbose: matches.get_flag("v"),
     };
-    match run_longorfs(&opts) {
+    let threads = matches.get_one::<usize>("threads").copied().unwrap();
+    match run_longorfs_with_threads(&opts, threads) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("{e}");
@@ -846,6 +865,7 @@ mod tests {
         );
         assert!(matches.get_flag("single_best_only"));
         assert!(!matches.get_flag("retain_multiple_orfs"));
+        assert_eq!(matches.get_one::<usize>("threads"), Some(&2));
     }
 
     #[test]
@@ -916,8 +936,8 @@ mod tests {
     }
 
     #[test]
-    fn wrapper_registers_all_27_perl_options_and_aliases() {
-        assert_eq!(wrapper_command().get_arguments().count(), 27);
+    fn wrapper_registers_all_perl_options_aliases_and_threads() {
+        assert_eq!(wrapper_command().get_arguments().count(), 28);
         let matches = wrapper_command()
             .try_get_matches_from([
                 "TDRS",
@@ -961,6 +981,7 @@ mod tests {
             Some(&1000000)
         );
         assert_eq!(matches.get_one::<i64>("blast_threads"), Some(&1));
+        assert_eq!(matches.get_one::<usize>("threads"), Some(&1));
         assert_eq!(
             matches.get_one::<String>("blast_tool").map(String::as_str),
             Some("diamond")
@@ -1073,7 +1094,31 @@ mod tests {
     }
 
     #[test]
+    fn td2rs_style_threads_are_available_on_every_entry_point() {
+        let longorfs = longorfs_command()
+            .try_get_matches_from(["TDRS.LongOrfs", "-@8"])
+            .unwrap();
+        assert_eq!(longorfs.get_one::<usize>("threads"), Some(&8));
+        let predict = predict_command()
+            .try_get_matches_from(["TDRS.Predict", "--threads", "4"])
+            .unwrap();
+        assert_eq!(predict.get_one::<usize>("threads"), Some(&4));
+        let wrapper = wrapper_command()
+            .try_get_matches_from(["TDRS", "-@", "2"])
+            .unwrap();
+        assert_eq!(wrapper.get_one::<usize>("threads"), Some(&2));
+    }
+
+    #[test]
     fn invalid_numeric_values_are_rejected_instead_of_using_defaults() {
+        for command in [
+            longorfs_command().try_get_matches_from(["TDRS.LongOrfs", "-@", "0"]),
+            predict_command().try_get_matches_from(["TDRS.Predict", "--threads", "0"]),
+            wrapper_command().try_get_matches_from(["TDRS", "-@", "-2"]),
+            wrapper_command().try_get_matches_from(["TDRS", "--threads", "nope"]),
+        ] {
+            assert!(command.is_err());
+        }
         for args in [
             vec!["TDRS.Predict", "-T", "nope"],
             vec!["TDRS.Predict", "--decoy_shuffles", "nope"],

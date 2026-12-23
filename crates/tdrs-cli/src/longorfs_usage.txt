@@ -53,6 +53,8 @@ Universal
 #
 #   --complete_orfs_only                   yields only complete ORFs (peps start with Met (M), end with stop (*))
 #
+#   -@ | --threads <int>                   TDRS extension: transcript ORF-scanning workers (default: 1)
+#
 #########################################################################################
 
 

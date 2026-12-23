@@ -10,3 +10,4 @@ tdrs-io = { path = "../tdrs-io" }
 tdrs-model = { path = "../tdrs-model" }
 tdrs-decoy = { path = "../tdrs-decoy" }
 flate2 = "1"
+rayon = "1.12"

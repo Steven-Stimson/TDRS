@@ -1,4 +1,4 @@
-//! tdrs-pipeline: TransDecoder.LongOrfs stage, single-threaded v7 parity.
+//! tdrs-pipeline: TransDecoder.LongOrfs stage, deterministic v7 parity.
 
 pub mod decoy_stage;
 pub mod gene_model;
@@ -8,14 +8,15 @@ pub mod predict;
 pub mod utilities;
 pub mod wrapper;
 
+use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use tdrs_io::{
     base_freqs_dat, create_cds_sequence, longorfs_params_json, orf_model_to_gff3, OrfModel,
 };
-use tdrs_v7_core::fasta::read_fasta_with_preheader_flag;
-use tdrs_v7_core::scanner::{adjust_boundaries, capture_all_orfs_v7, ScanConfig};
+use tdrs_v7_core::fasta::{read_fasta_with_preheader_flag, FastaRecord};
+use tdrs_v7_core::scanner::{adjust_boundaries, capture_all_orfs_v7, Orf, ScanConfig};
 
 pub struct LongOrfsOptions {
     pub transcripts_file: String,
@@ -36,7 +37,7 @@ pub fn basename(path: &str) -> String {
 }
 
 /// Read a FASTA file into records via the v7 reader (shared by stages).
-pub fn read_fasta_records(path: &Path) -> Result<Vec<tdrs_v7_core::fasta::FastaRecord>, String> {
+pub fn read_fasta_records(path: &Path) -> Result<Vec<FastaRecord>, String> {
     tdrs_v7_core::fasta::read_fasta_with_preheader_flag(&path.to_string_lossy())
         .map(|(records, _)| records)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))
@@ -83,7 +84,47 @@ fn try_parse_gene_id_from_acc(acc: &str) -> Option<String> {
     None
 }
 
+const LONGORFS_RECORDS_PER_THREAD_PER_CHUNK: usize = 16;
+
+fn longorfs_chunk_size(threads: usize) -> usize {
+    threads.saturating_mul(LONGORFS_RECORDS_PER_THREAD_PER_CHUNK)
+}
+
+fn build_longorfs_pool(threads: usize) -> Result<rayon::ThreadPool, String> {
+    debug_assert!(threads > 1);
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .map_err(|e| {
+            format!("Error, cannot create LongOrfs thread pool with {threads} threads: {e}")
+        })
+}
+
+fn scan_record_chunk(
+    pool: &rayon::ThreadPool,
+    records: &[FastaRecord],
+    config: ScanConfig,
+    table: u16,
+) -> Vec<Vec<Orf>> {
+    // IndexedParallelIterator::collect preserves the order of records. All
+    // accession-dependent identifiers and output formatting remain serial.
+    pool.install(|| {
+        records
+            .par_iter()
+            .map(|rec| capture_all_orfs_v7(&rec.sequence, config, table))
+            .collect()
+    })
+}
+
 pub fn run_longorfs(opts: &LongOrfsOptions) -> Result<(), String> {
+    run_longorfs_with_threads(opts, 1)
+}
+
+pub fn run_longorfs_with_threads(opts: &LongOrfsOptions, threads: usize) -> Result<(), String> {
+    if threads == 0 {
+        return Err("Error, LongOrfs threads must be greater than zero".to_string());
+    }
+
     let table = tdrs_v7_core::validate_genetic_code_cli(&opts.genetic_code)?;
 
     // .gz handling: create uncompressed basename in the CURRENT working
@@ -190,10 +231,33 @@ pub fn run_longorfs(opts: &LongOrfsOptions) -> Result<(), String> {
     eprintln!("\n\n- extracting ORFs from transcripts.");
     eprintln!("-total transcripts to examine: {}", records.len());
 
-    for rec in &records {
+    // Keep the legacy path fully sequential. Parallel runs reuse one local
+    // pool and retain only the current chunk's scan/translation results.
+    let scan_pool = if threads == 1 {
+        None
+    } else {
+        Some(build_longorfs_pool(threads)?)
+    };
+    let chunk_size = longorfs_chunk_size(threads);
+    let mut chunk_scans = Vec::new().into_iter();
+
+    for (record_index, rec) in records.iter().enumerate() {
         let acc = rec.accession.as_str();
         let sequence = rec.sequence.as_str();
-        let orfs = capture_all_orfs_v7(sequence, config, table);
+        let orfs = match &scan_pool {
+            Some(pool) => {
+                if record_index % chunk_size == 0 {
+                    let chunk_end = record_index.saturating_add(chunk_size).min(records.len());
+                    chunk_scans =
+                        scan_record_chunk(pool, &records[record_index..chunk_end], config, table)
+                            .into_iter();
+                }
+                chunk_scans
+                    .next()
+                    .expect("indexed Rayon collect returns one scan per transcript")
+            }
+            None => capture_all_orfs_v7(sequence, config, table),
+        };
         for orf in orfs {
             let length = ((orf.start - orf.stop).abs() + 1) / 3;
             if length < opts.min_protein_length {
@@ -276,4 +340,188 @@ pub fn run_longorfs(opts: &LongOrfsOptions) -> Result<(), String> {
     );
     eprintln!("\tThen, run TransDecoder.Predict for your final coding region predictions.\n");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        build_longorfs_pool, longorfs_chunk_size, run_longorfs_with_threads, scan_record_chunk,
+        FastaRecord, LongOrfsOptions, Orf, ScanConfig,
+    };
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn record(accession: &str, sequence: &str) -> FastaRecord {
+        FastaRecord {
+            accession: accession.to_string(),
+            header: accession.to_string(),
+            sequence: sequence.to_string(),
+        }
+    }
+
+    fn orf_signatures(scans: &[Vec<Orf>]) -> Vec<Vec<(String, String, i64, i64, char)>> {
+        scans
+            .iter()
+            .map(|orfs| {
+                orfs.iter()
+                    .map(|orf| {
+                        (
+                            orf.sequence.clone(),
+                            orf.protein.clone(),
+                            orf.start,
+                            orf.stop,
+                            orf.orient,
+                        )
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn test_records() -> Vec<FastaRecord> {
+        vec![
+            record("tx-long", "CCCATGAAACCCGGGTTTAAATGGCCCTGA"),
+            record("tx-reverse", "GGGCTAGGGTTTCATGGGAAATTTCCCAT"),
+            record("dup", "ATGAAATAA"),
+            record("dup", "ATGCCCTAA"),
+            record("tx-short", "AT"),
+        ]
+    }
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            let nonce = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "tdrs-longorfs-threading-{}-{nonce}",
+                std::process::id()
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn options(input: &Path, output_dir: &Path) -> LongOrfsOptions {
+        LongOrfsOptions {
+            transcripts_file: input.to_string_lossy().into_owned(),
+            min_protein_length: 1,
+            genetic_code: "universal".to_string(),
+            top_strand_only: false,
+            gene_trans_map_file: None,
+            output_dir: output_dir.to_string_lossy().into_owned(),
+            complete_orfs_only: false,
+            verbose: false,
+        }
+    }
+
+    #[test]
+    fn threaded_scans_preserve_record_and_orf_order() {
+        let records = test_records();
+        let config = ScanConfig::v7_default(false, false);
+        let sequential = records
+            .iter()
+            .map(|rec| super::capture_all_orfs_v7(&rec.sequence, config, 1))
+            .collect::<Vec<_>>();
+        let expected = orf_signatures(&sequential);
+
+        for threads in [2, 4, 8] {
+            let pool = build_longorfs_pool(threads).unwrap();
+            let mut actual = Vec::with_capacity(records.len());
+            for chunk in records.chunks(longorfs_chunk_size(threads)) {
+                actual.extend(scan_record_chunk(&pool, chunk, config, 1));
+            }
+            assert_eq!(
+                orf_signatures(&actual),
+                expected,
+                "scan mismatch at {threads} threads"
+            );
+        }
+    }
+
+    fn assert_outputs_match_across_threads(records: &[FastaRecord]) {
+        let temp = TestDir::new();
+        let input = temp.path().join("transcripts.fa");
+        let fasta = records
+            .iter()
+            .map(|rec| format!(">{}\n{}\n", rec.accession, rec.sequence))
+            .collect::<String>();
+        fs::write(&input, fasta).unwrap();
+
+        let output_files = [
+            "base_freqs.dat",
+            "longorfs.params.json",
+            "longest_orfs.pep",
+            "longest_orfs.cds",
+            "longest_orfs.gff3",
+        ];
+        let mut baseline = None;
+
+        for threads in [1, 2, 4, 8] {
+            let output_dir = temp.path().join(format!("threads-{threads}"));
+            run_longorfs_with_threads(&options(&input, &output_dir), threads).unwrap();
+            let workdir = output_dir.join("transcripts.fa.transdecoder_dir");
+            let outputs = output_files
+                .iter()
+                .map(|name| fs::read(workdir.join(name)).unwrap())
+                .collect::<Vec<_>>();
+
+            if let Some(expected) = &baseline {
+                assert_eq!(&outputs, expected, "output mismatch at {threads} threads");
+            } else {
+                baseline = Some(outputs);
+            }
+        }
+    }
+
+    #[test]
+    fn threaded_longorfs_outputs_are_byte_identical() {
+        assert_outputs_match_across_threads(&test_records());
+    }
+
+    #[test]
+    fn threaded_longorfs_outputs_across_chunks_are_byte_identical() {
+        let sequences = [
+            "CCCATGAAACCCGGGTTTAAATGGCCCTGA",
+            "GGGCTAGGGTTTCATGGGAAATTTCCCAT",
+            "ATGAAATAA",
+            "ATGCCCTAA",
+        ];
+        let records = (0..longorfs_chunk_size(8) + 7)
+            .map(|index| {
+                let accession = if index % 6 < 2 {
+                    "dup".to_string()
+                } else {
+                    format!("tx-{index:03}")
+                };
+                record(&accession, sequences[index % sequences.len()])
+            })
+            .collect::<Vec<_>>();
+        assert!(records.len() > longorfs_chunk_size(8));
+
+        assert_outputs_match_across_threads(&records);
+    }
+
+    #[test]
+    fn zero_threads_is_rejected() {
+        let temp = TestDir::new();
+        let input = temp.path().join("missing.fa");
+        let error = run_longorfs_with_threads(&options(&input, temp.path()), 0).unwrap_err();
+        assert_eq!(error, "Error, LongOrfs threads must be greater than zero");
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
+    }
 }

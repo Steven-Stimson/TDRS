@@ -50,6 +50,7 @@
 #
 #  Other:
 #
+#    -@|--threads <int>                 TDRS LongOrfs/Predict workers (default: 1)
 #    -O|--output_dir <string>           Output directory (default: current directory)
 #    -v|--verbose                       Verbose output
 #    --version                          Show version and exit

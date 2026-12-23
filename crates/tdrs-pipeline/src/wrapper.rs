@@ -25,6 +25,7 @@ pub struct WrapperOptions {
     pub blast_tool: String,
     pub blast_evalue: f64,
     pub blast_threads: i64,
+    pub threads: usize,
     pub top_orfs_train: usize,
     pub retain_long_orfs_mode: String,
     pub retain_long_orfs_length: i64,
@@ -55,6 +56,7 @@ impl Default for WrapperOptions {
             blast_tool: "diamond".to_string(),
             blast_evalue: 1e-5,
             blast_threads: 1,
+            threads: 1,
             top_orfs_train: 500,
             retain_long_orfs_mode: "dynamic".to_string(),
             retain_long_orfs_length: 1_000_000,
@@ -103,6 +105,9 @@ fn nonempty_file(path: &str) -> bool {
 }
 
 pub fn resolve_wrapper(opts: &WrapperOptions) -> Result<ResolvedWrapper, String> {
+    if opts.threads == 0 {
+        return Err("Error, --threads must be at least 1".to_string());
+    }
     if opts.blast_tool != "diamond" && opts.blast_tool != "blastp" {
         return Err(format!(
             "Error: --blast_tool must be 'diamond' or 'blastp' (got: {})",
@@ -191,6 +196,9 @@ pub fn longorfs_argv(opts: &WrapperOptions, resolved: &ResolvedWrapper) -> Vec<S
     if opts.complete_orfs_only {
         argv.push("--complete_orfs_only".to_string());
     }
+    if opts.threads != 1 {
+        argv.extend(["-@".to_string(), opts.threads.to_string()]);
+    }
     argv
 }
 
@@ -250,6 +258,9 @@ pub fn predict_argv(opts: &WrapperOptions, resolved: &ResolvedWrapper) -> Vec<St
     }
     if opts.verbose {
         argv.push("-v".to_string());
+    }
+    if opts.threads != 1 {
+        argv.extend(["-@".to_string(), opts.threads.to_string()]);
     }
     argv
 }
@@ -354,7 +365,7 @@ pub fn run_wrapper(opts: &WrapperOptions) -> Result<WrapperOutputs, String> {
     }
 
     eprintln!("\n-- Running TransDecoder.LongOrfs --");
-    crate::run_longorfs(&longorfs_options(opts, &resolved))?;
+    crate::run_longorfs_with_threads(&longorfs_options(opts, &resolved), opts.threads)?;
 
     if opts.blast_search_pep.is_some() || opts.pfam_search_db.is_some() {
         eprintln!("\n-- Running homology search --");
@@ -380,7 +391,7 @@ pub fn run_wrapper(opts: &WrapperOptions) -> Result<WrapperOutputs, String> {
         return Err("Error, use only one of --max_qvalue, --precise and --sensitive".to_string());
     }
     eprintln!("\n-- Running TransDecoder.Predict --");
-    crate::predict::run_predict(&predict_options(opts, &resolved))?;
+    crate::predict::run_predict_with_threads(&predict_options(opts, &resolved), opts.threads)?;
 
     let final_prefix =
         Path::new(&resolved.output_dir).join(format!("{}.transdecoder", resolved.stage_basename));
@@ -1194,6 +1205,13 @@ mod tests {
             .windows(2)
             .any(|pair| pair == ["--preset", "ciliate"]));
         assert!(!predict.contains(&"--single_best_only".to_string()));
+        opts.threads = 4;
+        assert!(longorfs_argv(&opts, &resolved)
+            .windows(2)
+            .any(|pair| pair == ["-@", "4"]));
+        assert!(predict_argv(&opts, &resolved)
+            .windows(2)
+            .any(|pair| pair == ["-@", "4"]));
         assert_eq!(decompressed_basename("/x/y.fa.gz"), "y.fa");
         assert_eq!(gtf_stem("/x/y.GTF"), "y");
         std::fs::remove_dir_all(dir).unwrap();
@@ -1201,6 +1219,13 @@ mod tests {
 
     #[test]
     fn validation_rejects_bad_modes_and_homology_inputs() {
+        let bad = WrapperOptions {
+            threads: 0,
+            ..WrapperOptions::default()
+        };
+        assert!(resolve_wrapper(&bad)
+            .unwrap_err()
+            .contains("--threads must be at least 1"));
         let bad = WrapperOptions::default();
         assert!(resolve_wrapper(&bad).unwrap_err().contains("provide -t"));
         let bad = WrapperOptions {
