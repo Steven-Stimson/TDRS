@@ -1,6 +1,6 @@
 # TDRS
 
-TDRS is a Rust implementation of [TransDecoder 7.0.0](https://github.com/TransDecoder/TransDecoder/tree/TransDecoder-v7.0.0).
+TDRS is a Rust implementation of [TransDecoder](https://github.com/TransDecoder/TransDecoder).
 
 ## Install
 
@@ -49,6 +49,6 @@ Predict achieved a **2.118× speedup** at eight threads. All 1/2/4/8-thread stag
 
 ## Citation and upstream projects
 
-TDRS reimplements and validates against [TransDecoder 7.0.0](https://github.com/TransDecoder/TransDecoder/tree/TransDecoder-v7.0.0), commit `47cedc9ee71d92e6ca0be5f3e1243616309588ca`. Please cite TransDecoder when using these algorithms.
+TDRS reimplements and validates against [TransDecoder](https://github.com/TransDecoder/TransDecoder). Please cite TransDecoder when using these algorithms.
 
 The vendored `td2rs-core` 0.2.2 comes from [TD2RS](https://github.com/Steven-Stimson/TD2RS), commit `2c398b38c485e784b224aee7ea085211178cae97`. TD2RS is a separate Rust implementation of TD2 and is not the scientific implementation of TDRS Predict.
