@@ -1094,7 +1094,7 @@ mod tests {
     }
 
     #[test]
-    fn td2rs_style_threads_are_available_on_every_entry_point() {
+    fn at_style_threads_are_available_on_every_entry_point() {
         let longorfs = longorfs_command()
             .try_get_matches_from(["TDRS.LongOrfs", "-@8"])
             .unwrap();

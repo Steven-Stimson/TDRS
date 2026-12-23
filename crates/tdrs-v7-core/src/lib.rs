@@ -1,22 +1,22 @@
-//! tdrs-v7-core: TransDecoder v7.0.0 specific adapters over td2rs-core.
+//! tdrs-v7-core: TransDecoder v7.0.0 specific adapters over tdrs-core.
 //!
 //! Only v7 differences live here: genetic-code name mapping (TransDecoder
 //! names -> NCBI table numbers) and v7 translation semantics
 //! (uppercase, U->T, unknown codon -> X, trailing partial codon dropped).
 //!
 //! DESIGN DECISIONS (critical-review 2026-12-21):
-//! * Reuse scope = td2rs-core genetic-code TABLES only. The translation
-//!   loop is a v7 adapter on purpose: td2rs_core::Translator::translate
+//! * Reuse scope = tdrs-core genetic-code TABLES only. The translation
+//!   loop is a v7 adapter on purpose: tdrs_core::Translator::translate
 //!   expands IUPAC codons through its 3375-entry table and offers
 //!   alt_start semantics, whereas v7 Nuc_translator.pm maps ANY
 //!   non-ACGT codon to 'X' with no IUPAC expansion and no alt-start
 //!   rewriting. Sharing that translator would change v7 science.
-//! * reverse_complement from td2rs-core is NOT used anywhere in TDRS:
+//! * reverse_complement from tdrs-core is NOT used anywhere in TDRS:
 //!   it complements B<->V and D<->H, while v7 Perl leaves B/D/H/V (and
 //!   every other non-ACGTYRKM/U character) unchanged. Use
 //!   reverse_complement_v7 for all nucleotide-level paths.
 
-pub use td2rs_core::tables::{codon_index, get_table, legal_tables};
+pub use tdrs_core::tables::{codon_index, get_table, legal_tables};
 
 pub mod fasta;
 pub mod scanner;
@@ -75,7 +75,7 @@ pub fn validate_genetic_code_cli(name: &str) -> Result<u16, String> {
 ///
 /// Names and groupings follow %SUPPORTED_GENETIC_CODES and
 /// use_specified_genetic_code()/_set_mitochondrial_code() in
-/// reference/TransDecoder-v7.0.0/PerlLib/Nuc_translator.pm.
+/// upstream TransDecoder Nuc_translator.pm semantics.
 /// The caller-facing name "universal" (lowercase, as written by
 /// TransDecoder.LongOrfs -G universal) is normalized to "Universal".
 pub fn transdecoder_code_to_ncbi(name: &str) -> Option<u16> {
@@ -188,7 +188,7 @@ pub fn translate_sequence_v7(table_num: u16, sequence: &str, frame: u8) -> Strin
 }
 
 /// Stop codons (T alphabet, sorted) for an NCBI table, derived from the
-/// shared td2rs-core table rather than a separate hand-written list.
+/// shared tdrs-core table rather than a separate hand-written list.
 pub fn stop_codons_t(table_num: u16) -> Vec<String> {
     let mut stops = Vec::new();
     for b0 in b"ACGT" {

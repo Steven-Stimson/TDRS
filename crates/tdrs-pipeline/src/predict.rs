@@ -1493,8 +1493,7 @@ mod tests {
 
     #[test]
     fn bundled_kozak_loads_and_missing_model_means_frame_only() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../reference/TransDecoder-v7.0.0/PerlLib/presets/mammal/kozak.tsv");
+        let path = tdrs_model::preset::bundled_root().join("mammal/kozak.tsv");
         let model = load_kozak_model(&path).unwrap().unwrap();
         assert_eq!(model.num_starts, 308);
         assert_eq!(model.log_odds.len(), 8);
@@ -1754,8 +1753,7 @@ mod tests {
 
     #[test]
     fn official_selector_four_modes_match_complete_gff3_golden_bytes() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../reference/TransDecoder-v7.0.0/__testing");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/transdecoder");
         let models = parse_gff3(&read_text(&root.join("longest_orfs.gff3")).unwrap());
         let scores_text = read_text(&root.join("longest_orfs.cds.scores")).unwrap();
         let scores = parse_scores(&scores_text).unwrap();

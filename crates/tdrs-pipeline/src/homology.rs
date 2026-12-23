@@ -282,8 +282,7 @@ mod tests {
 
     #[test]
     fn official_fixtures_match_selector_counts_order_and_duplicates() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../reference/TransDecoder-v7.0.0/__testing");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/transdecoder");
         let blast = parse_blastp_hits(&root.join("blastp.outfmt6")).unwrap();
         assert_eq!(blast.len(), 76);
         assert_eq!(blast["CUFF.38.1.p1"], ["YAO7_SCHPO|100.00|0.0"]);

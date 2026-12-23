@@ -1,5 +1,5 @@
-//! td2rs-core: pure-logic port of TD2 v1.1.0 (translator.py + LongOrfs.py helpers).
-//! No I/O, no parallelism; parity contract in docs/SEMANTIC_FREEZE.md.
+//! tdrs-core: pure-logic port of TD2 v1.1.0 (translator.py + LongOrfs.py helpers).
+//! Pure logic only: no I/O and no global parallel state.
 pub mod longorfs;
 pub mod tables;
 pub mod top;

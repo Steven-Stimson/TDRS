@@ -1,5 +1,4 @@
 // Port of the pure-logic parts of TD2/LongOrfs.py (TD2 v1.1.0).
-// Byte-level formatting contract: docs/SEMANTIC_FREEZE.md A4-A8.
 use crate::tables::ncbi_table_name;
 use crate::translator::{Orf, OrfType, Td2Error, Translator};
 use std::collections::BTreeMap;

@@ -1,6 +1,6 @@
 [workspace]
 members = [
-  "crates/td2rs-core",
+  "crates/tdrs-core",
   "crates/tdrs-v7-core",
   "crates/tdrs-model",
   "crates/tdrs-decoy",

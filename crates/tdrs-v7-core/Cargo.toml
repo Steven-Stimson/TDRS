@@ -2,9 +2,9 @@
 name = "tdrs-v7-core"
 version = "0.1.0"
 edition = "2021"
-description = "TDRS: TransDecoder v7.0.0 adapters (genetic-code names, v7 translation semantics). Reuses td2rs-core tables."
+description = "TDRS: TransDecoder v7.0.0 adapters (genetic-code names, v7 translation semantics). Reuses tdrs-core tables."
 license = "BSD-3-Clause AND MIT"
 
 [dependencies]
-td2rs-core = { path = "../td2rs-core" }
+tdrs-core = { path = "../tdrs-core" }
 

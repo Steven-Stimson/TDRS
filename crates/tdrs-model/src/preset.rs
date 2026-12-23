@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_PRESET_ROOT: &str = "reference/TransDecoder-v7.0.0/PerlLib/presets";
+pub const DEFAULT_PRESET_ROOT: &str = "presets";
 pub const NO_AUTO_ACCEPT_NT: i64 = 1_000_000_000;
 
 #[derive(Debug, Clone)]
@@ -37,14 +37,24 @@ pub struct Preset {
 }
 
 pub fn bundled_root() -> PathBuf {
-    std::env::var_os("TDRS_PRESET_ROOT")
+    if let Some(root) = std::env::var_os("TDRS_PRESET_ROOT")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .join(DEFAULT_PRESET_ROOT)
-        })
+    {
+        return root;
+    }
+
+    // Conda and other prefix installations can place the assets beside bin/.
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(prefix) = executable.parent().and_then(|bin| bin.parent()) {
+            let installed = prefix.join("share/tdrs/presets");
+            if installed.is_dir() {
+                return installed;
+            }
+        }
+    }
+
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(DEFAULT_PRESET_ROOT)
 }
 
 pub fn bundled_presets(root: &Path) -> Vec<String> {
@@ -596,8 +606,7 @@ mod tests {
 
     #[test]
     fn all_seven_bundled_presets_match_perl_metadata_levels_and_fallbacks() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../reference/TransDecoder-v7.0.0/PerlLib/presets");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("presets");
         let cases = [
             ("apicomplexan", "Universal", 519, 0.12),
             ("ciliate", "Tetrahymena", NO_AUTO_ACCEPT_NT, 6.19),

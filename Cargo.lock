@@ -286,19 +286,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "td2rs-core"
-version = "0.2.2"
-dependencies = [
- "serde_json",
-]
-
-[[package]]
 name = "tdrs-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
  "tdrs-pipeline",
  "tdrs-v7-core",
+]
+
+[[package]]
+name = "tdrs-core"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -339,7 +339,7 @@ dependencies = [
 name = "tdrs-v7-core"
 version = "0.1.0"
 dependencies = [
- "td2rs-core",
+ "tdrs-core",
 ]
 
 [[package]]

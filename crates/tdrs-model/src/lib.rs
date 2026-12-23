@@ -570,12 +570,16 @@ mod tests {
 
     #[test]
     fn mane_training_selection_matches_all_three_golden_orders() {
-        let cds = fasta_records(include_str!(
-            "../../../oracle/MANE/run1/MANE_test_rna.fna.transdecoder_dir/longest_orfs.cds"
+        let cds = fasta_records(include_str!("../tests/fixtures/mane/longest_orfs.cds"));
+        let golden_big = fasta_records(include_str!(
+            "../tests/fixtures/mane/longest_orfs.cds.top_longest_5000"
         ));
-        let golden_big = fasta_records(include_str!("../../../oracle/MANE/run1/MANE_test_rna.fna.transdecoder_dir/longest_orfs.cds.top_longest_5000"));
-        let golden_nr = fasta_records(include_str!("../../../oracle/MANE/run1/MANE_test_rna.fna.transdecoder_dir/longest_orfs.cds.top_longest_5000.nr"));
-        let golden_train = fasta_records(include_str!("../../../oracle/MANE/run1/MANE_test_rna.fna.transdecoder_dir/longest_orfs.cds.top_500_longest"));
+        let golden_nr = fasta_records(include_str!(
+            "../tests/fixtures/mane/longest_orfs.cds.top_longest_5000.nr"
+        ));
+        let golden_train = fasta_records(include_str!(
+            "../tests/fixtures/mane/longest_orfs.cds.top_500_longest"
+        ));
         let cds = refs(&cds);
         let golden_big = refs(&golden_big);
         let golden_nr = refs(&golden_nr);
@@ -594,20 +598,18 @@ mod tests {
 
     #[test]
     fn mane_hexamer_and_all_18_score_rows_match_oracle_bytes() {
-        let training = fasta_records(include_str!("../../../oracle/MANE/run1/MANE_test_rna.fna.transdecoder_dir/longest_orfs.cds.top_500_longest"));
+        let training = fasta_records(include_str!(
+            "../tests/fixtures/mane/longest_orfs.cds.top_500_longest"
+        ));
         let training = refs(&training);
         let (model, hexamer_text) = HexamerModel::train(&training, 1, &mane_background());
-        let oracle_hexamer = include_str!(
-            "../../../oracle/MANE/run1/MANE_test_rna.fna.transdecoder_dir/hexamer.scores"
-        );
+        let oracle_hexamer = include_str!("../tests/fixtures/mane/hexamer.scores");
         assert_eq!(model.scores.len(), 9053);
         assert_text_matches(&hexamer_text, oracle_hexamer);
         let reparsed = HexamerModel::parse(oracle_hexamer);
         assert_eq!(model.scores, reparsed.scores);
 
-        let cds = fasta_records(include_str!(
-            "../../../oracle/MANE/run1/MANE_test_rna.fna.transdecoder_dir/longest_orfs.cds"
-        ));
+        let cds = fasta_records(include_str!("../tests/fixtures/mane/longest_orfs.cds"));
         let mut score_text = format!("{CDS_SCORES_HEADER}\n");
         for record in &cds {
             let scores = model.six_frame_scores(&record.sequence, 1);
@@ -618,6 +620,9 @@ mod tests {
             ));
         }
         assert_eq!(cds.len(), 18);
-        assert_text_matches(&score_text, include_str!("../../../oracle/MANE/run1/MANE_test_rna.fna.transdecoder_dir/longest_orfs.cds.scores"));
+        assert_text_matches(
+            &score_text,
+            include_str!("../tests/fixtures/mane/longest_orfs.cds.scores"),
+        );
     }
 }

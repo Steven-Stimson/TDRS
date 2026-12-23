@@ -1,9 +1,9 @@
 // Port of TD2 v1.1.0 official unit tests:
 //   test_translate.py, test_find_orfs.py, test_find_orfs_real.py,
 //   test_reverse_complement.py, test_gff.py (+ ambiguous-codon table coverage).
-use td2rs_core::longorfs::*;
-use td2rs_core::tables::{legal_tables, ncbi_table_name};
-use td2rs_core::translator::*;
+use tdrs_core::longorfs::*;
+use tdrs_core::tables::{legal_tables, ncbi_table_name};
+use tdrs_core::translator::*;
 
 fn t1() -> Translator {
     Translator::new(1, false, false).unwrap()
@@ -163,9 +163,9 @@ fn test_standardize_sequence_truncation_and_uppercase() {
 #[test]
 fn test_every_listed_table_loads() {
     for num in legal_tables() {
-        let code = td2rs_core::tables::get_table(num).unwrap();
+        let code = tdrs_core::tables::get_table(num).unwrap();
         // ATG maps to M (or I is not possible in our static tables; check M for all but known cases)
-        let idx = td2rs_core::tables::codon_index(b'A', b'T', b'G').unwrap();
+        let idx = tdrs_core::tables::codon_index(b'A', b'T', b'G').unwrap();
         assert!(code.aa[idx] == b'M' || code.aa[idx] == b'I');
         assert!(ncbi_table_name(num).is_some());
     }
@@ -175,7 +175,7 @@ fn test_every_listed_table_loads() {
 
 #[test]
 fn test_ambiguous_codon_table_semantics() {
-    let code = td2rs_core::tables::get_table(1).unwrap();
+    let code = tdrs_core::tables::get_table(1).unwrap();
     let cases: [(&[u8], u8); 10] = [
         (b"TAR", b'*'), // TAA/TAG -> stop
         (b"TRA", b'*'), // TAA/TGA -> stop
@@ -189,7 +189,7 @@ fn test_ambiguous_codon_table_semantics() {
         (b"ATN", b'X'), // ATG vs others differ -> X
     ];
     for (codon, expected) in cases {
-        let idx = td2rs_core::tables::codon_index(codon[0], codon[1], codon[2]).unwrap();
+        let idx = tdrs_core::tables::codon_index(codon[0], codon[1], codon[2]).unwrap();
         assert_eq!(code.aa[idx], expected, "codon {codon:?}");
     }
     // Initiator priority over stop is exercised via translate():

@@ -1,0 +1,11 @@
+[package]
+name = "tdrs-core"
+version = "0.1.0"
+edition = "2021"
+description = "TDRS core: genetic codes, translation, ORF state machine, coordinates, and GFF/header formatting"
+license = "MIT"
+
+[build-dependencies]
+serde_json = "1"
+
+[dependencies]
