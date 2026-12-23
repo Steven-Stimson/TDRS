@@ -1,0 +1,9 @@
+[package]
+name = "tdrs-model"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-3-Clause AND MIT"
+
+[dependencies]
+tdrs-v7-core = { path = "../tdrs-v7-core" }
+flate2 = "1"

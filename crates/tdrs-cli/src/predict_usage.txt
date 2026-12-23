@@ -1,0 +1,105 @@
+
+########################################################################################
+#             ______                 ___                  __
+#            /_  __/______ ____ ___ / _ \___ _______  ___/ /__ ____
+#             / / / __/ _ `/ _\(_-</ // / -_) __/ _ \/ _  / -_) __/
+#            /_/ /_/ \_,_/_//_/___/____/\__/\__/\___/\_,_/\__/_/   .Predict
+#
+########################################################################################
+#
+#  Transdecoder.LongOrfs|http://transdecoder.github.io> - Transcriptome Protein Prediction
+#
+#
+#  Required:
+#
+#   -t <string>                            transcripts.fasta
+#
+#  Common options:
+#
+#
+#   --retain_long_orfs_mode <string>        'dynamic' or 'strict' (default: dynamic)
+#                                        In dynamic mode, sets the length to the 99.9th percentile of ORF lengths in random sequence of the same GC content
+#                                        (only for genetic codes with stop codons TAA/TAG/TGA, which the table was simulated with;
+#                                         otherwise no ORF is retained on length alone).
+#
+# 
+#   --retain_long_orfs_length <int>         under 'strict' mode, retain all ORFs found that are equal or longer than these many nucleotides even if no other evidence 
+#                                         marks it as coding (default: 1000000) so essentially turned off by default.)
+#
+#   --retain_pfam_hits <string>            domain table output file from running hmmscan to search Pfam (see transdecoder.github.io for info)     
+#                                        Any ORF with a pfam domain hit will be retained in the final output.
+# 
+#   --retain_blastp_hits <string>          blastp output in '-outfmt 6' format.
+#                                        Any ORF with a blast match will be retained in the final output.
+#
+#   --retain_multiple_orfs                 Report every non-overlapping ORF passing selection; by default only the single
+#                                        best ORF per transcript is reported (prioritized by homology, coding score, then length)
+#
+#   --output_dir | -O  <string>            same output directory from the TransDecoder.LongOrfs
+#
+#   --max_qvalue <float>                   without homology support, an ORF needs in-frame score > 0, a higher score than
+#                                        the shifted frames, and a target-decoy q-value <= this (default: 0.05).
+#                                        Decoy ORFs come from dinucleotide-shuffled copies of the transcripts.
+#
+#   --precise                              same as --max_qvalue 0.01: fewer calls on noncoding sequence
+#
+#   --sensitive                            same as --max_qvalue 0.2: more short and partial ORFs
+#
+#   --preset <string>                      use a preset's coding model, start model and q-value thresholds instead of
+#                                        learning them from the input; recommended for fewer than ~1,000 transcripts
+#                                        or sets of mostly partial transcripts. A bundled name (apicomplexan, ciliate, fungus, green_alga, insect, mammal, plant)
+#                                        or a preset directory.
+#
+#   --no_refine_starts                     start refinement decides whether an ORF open at its 5' end is truncated (5' partial)
+#                                        or extends into the 5' UTR, in which case it starts at its first in-frame ATG.
+#                                        On by default.
+#
+##  Advanced options
+#
+#   --start_contrast_alpha <float>       start refinement: UTR score per base of the segment before an open ORF's first
+#                                        in-frame ATG, i.e. the fraction of typical coding signal it may show and still
+#                                        be called UTR. Higher trims more open 5' ends (full-length/long-read
+#                                        transcripts); lower keeps more 5' partial (fragmentary assemblies) (default: 0.4)
+#
+#   --start_kozak_weight <float>         start refinement: bases of coding signal the first ATG may overrule per bit of
+#                                        its Kozak score (log2-odds vs internal ATGs) (default: 17)
+#
+#   --decoy_shuffles <int>               shuffled copies of each transcript for decoy ORFs; 0 = automatic
+#                                        (~20 Mb of decoy sequence, at most 50) (default: 0)
+#
+#   --decoy_seed <int>                   seed of the decoy shuffles (default: 42)
+#
+#    -T <int>                            Top longest ORFs to train Markov Model (hexamer stats) (default: 500)
+#                                        Note, 10x this value are first selected for removing redundancies,
+#                                        and then this -T value of longest ORFs are selected from the non-redundant set.
+#   --genetic_code | -G <string>                            genetic code (default: universal; see PerlDoc; options: Euplotid, Tetrahymena, Candida, Acetabularia, ...)
+#                                              Genetic Codes (derived from: https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi)
+Acetabularia
+Candida
+Ciliate
+Dasycladacean
+Euplotid
+Hexamita
+Mesodinium
+Mitochondrial-Ascidian
+Mitochondrial-Chlorophycean
+Mitochondrial-Echinoderm
+Mitochondrial-Flatworm
+Mitochondrial-Invertebrates
+Mitochondrial-Protozoan
+Mitochondrial-Pterobranchia
+Mitochondrial-Scenedesmus_obliquus
+Mitochondrial-Thraustochytrium
+Mitochondrial-Trematode
+Mitochondrial-Vertebrates
+Mitochondrial-Yeast
+Pachysolen_tannophilus
+Peritrich
+SR1_Gracilibacteria
+Tetrahymena
+Universal
+#
+#
+#########################################################################################
+
+

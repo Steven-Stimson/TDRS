@@ -1,0 +1,11 @@
+[package]
+name = "td2rs-core"
+version = "0.2.2"
+edition = "2021"
+description = "TD2RS core: translation, ORF state machine, coordinates, GFF/header formatting (TD2 v1.1.0 parity)"
+license = "MIT"
+
+[build-dependencies]
+serde_json = "1"
+
+[dependencies]

@@ -1,0 +1,10 @@
+[package]
+name = "tdrs-cli"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-3-Clause AND MIT"
+
+[dependencies]
+tdrs-v7-core = { path = "../tdrs-v7-core" }
+tdrs-pipeline = { path = "../tdrs-pipeline" }
+clap = { version = "4", features = ["std"] }
